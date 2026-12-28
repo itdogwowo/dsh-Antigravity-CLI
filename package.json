@@ -1,0 +1,66 @@
+{
+  "name": "dsh-antigravity-cli",
+  "version": "0.7.0",
+  "private": true,
+  "description": "Antigravity CLI subagent provider with an integrated Antigravity left-sidebar console for DSH, including Colab session tools.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "subagent.js",
+    "lib/agy.js",
+    "lib/cli.js",
+    "lib/colab_account.py",
+    "lib/errors.js",
+    "lib/initial.js",
+    "lib/parsers.js",
+    "lib/routes.js",
+    "lib/service.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.21.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.1",
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test --test-isolation=none \"test/*.test.js\"",
+    "check": "node --check subagent.js && node --check lib/agy.js && node --check lib/cli.js && node --check lib/errors.js && node --check lib/initial.js && node --check lib/parsers.js && node --check lib/routes.js && node --check lib/service.js && node --check client.js && node --check index.js"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "antigravity",
+    "agy"
+  ]
+}

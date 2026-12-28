@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Antigravity 子智能體",
+    "description": "使用 Antigravity CLI 原生認證與設定委派單一任務。註冊 Antigravity subagent provider 與共用的 subagent_antigravity 委派工具。在 provider 的外掛設定中配置模型、權限模式與環境；登入請在終端機執行 agy login。每次在呼叫者的工作區中啟動全新的無人值守 Antigravity 對話，只回傳最終回覆。"
+  }
+}

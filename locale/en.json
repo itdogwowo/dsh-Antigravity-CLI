@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Antigravity subagent",
+    "description": "Delegate one self-contained task to the installed Antigravity CLI using its native authentication and settings. Registers an Antigravity subagent provider and the shared delegation tool subagent_antigravity. Configure the model, permission mode, and environment in the provider's plugin settings; sign in with agy login in a terminal. Each run starts a fresh unattended Antigravity conversation in the caller's workspace and returns only the final answer."
+  }
+}
