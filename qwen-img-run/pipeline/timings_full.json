@@ -1,0 +1,106 @@
+{
+  "session": {
+    "name": "img",
+    "endpoint": "gpu-t4-s-usc1a1-2pxtakhxhvb6g",
+    "accelerator": "T4",
+    "gpu": "Tesla T4, 15360 MiB, driver 580.82.07",
+    "created_at_utc": "2026-12-28T09:43:31Z",
+    "created_at_hkt": "2026-12-28T17:43:31+08:00",
+    "terminated_at_utc": "2026-12-28T09:58:54Z",
+    "terminated_at_hkt": "2026-12-28T17:58:54+08:00",
+    "wall_duration_seconds": 923,
+    "stop_command_seconds": 2.39,
+    "cu_before": 49.99,
+    "cu_after": 49.71,
+    "cu_consumed": 0.28,
+    "active_assignments_after": 0,
+    "sessions_after": []
+  },
+  "runtime": {
+    "python": "3.13.18",
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "comfyui_commit": "f0c5e28",
+    "comfyui_args": "--port 8188 --listen 127.0.0.1 --lowvram",
+    "cache_device": "auto",
+    "cache_dtype": "default"
+  },
+  "setup": {
+    "total_seconds": 141.12,
+    "pip_requirements_seconds": 37.25,
+    "model_downloads": {
+      "qwen_image_2.1_turbo_int8_convrot.safetensors": {"bytes": 7256787829, "seconds": 38.01, "MBps": 190.9},
+      "qwen3vl_8b_int8_convrot.safetensors": {"bytes": 9350798360, "seconds": 46.77, "MBps": 199.9},
+      "qwen_image_2.1_vae_bf16.safetensors": {"bytes": 675509688, "seconds": 6.47, "MBps": 104.4}
+    },
+    "models_total_gb": 17.28
+  },
+  "first_fetch": {
+    "definition": "session created -> first generated image saved",
+    "seconds": 553,
+    "breakdown": {
+      "prep_probe_uploads": "approx. 240s",
+      "setup_install_and_model_download": 141.12,
+      "comfyui_server_boot": 22.03,
+      "first_inference_cold_including_model_load": 139.44
+    }
+  },
+  "generation": {
+    "schedule": "official 8-step Turbo ManualSigmas, euler, CFG=1.0",
+    "reference_resolution": 1024,
+    "test": {
+      "id": "test_watercolor",
+      "input": "inputs/001_portrait.jpg",
+      "output": "outputs/test_watercolor.png",
+      "size": "832x1248",
+      "seed": 20261228,
+      "inference_seconds": 139.44,
+      "note": "cold: first model/text-encoder/VAE load"
+    },
+    "batch": [
+      {
+        "id": "batch_001_dusk_seaside",
+        "input": "inputs/001_portrait.jpg",
+        "output": "outputs/batch_001_dusk_seaside.png",
+        "size": "832x1248",
+        "seed": 1001,
+        "inference_seconds": 105.35,
+        "note": "warm: second generation, server and models already loaded"
+      },
+      {
+        "id": "batch_002_neon_night",
+        "input": "inputs/002_street.jpg",
+        "output": "outputs/batch_002_neon_night.png",
+        "size": "1248x832",
+        "seed": 1002,
+        "inference_seconds": 106.94,
+        "note": "warm: third generation, server and models already loaded"
+      }
+    ],
+    "batch_stage_total_seconds": 212.36,
+    "warm_avg_seconds": 106.15,
+    "cold_vs_warm_saving_seconds": 34.09,
+    "cold_vs_warm_saving_percent": 24.4,
+    "comfyui_log_warm_prompt_seconds": [104.96, 106.04]
+  },
+  "output_fetch": {
+    "file": "outputs.zip",
+    "bytes": 6535735,
+    "sha256": "3ddd88bade9b26b964633b00beb55e4cdd506eedfae4ec68406491871323d0ca",
+    "first_fetch_seconds": 2.53,
+    "second_fetch_seconds": 2.82,
+    "second_fetch_while_session_open": true,
+    "sha256_match": true,
+    "approx_MBps": [2.58, 2.32]
+  },
+  "qa": {
+    "counts": {"test_jobs": 1, "test_outputs": 1, "batch_jobs": 2, "batch_outputs": 2, "total_outputs": 3},
+    "errors": [],
+    "retries": 0,
+    "dims_match": true,
+    "test": {"face_identity": "pass", "style": "pass (watercolor paper texture and washes)", "text": "none", "ratio": "2:3"},
+    "batch_001": {"face_identity": "pass", "clothing_hair_pose": "pass", "background": "pass (dusk seaside, warm backlight)", "text": "none", "ratio": "2:3"},
+    "batch_002": {"composition": "pass (street layout, buildings and cars kept)", "style": "pass (night, neon, wet reflections)", "ratio": "3:2", "text_note": "minor: inherited partial 'THE...' sign on right and abstract pseudo-glyphs on distant neon signs; no readable brand text added", "hands_note": "no close-up hands in this scene"},
+    "alpha_note": "PNG files are RGBA from Qwen-Image-2.1; alpha ranges 230-255 (visually opaque)."
+  }
+}
