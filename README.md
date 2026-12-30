@@ -1,6 +1,6 @@
 # dsh-antigravity-cli
 
-把 [Antigravity CLI](https://antigravity.google)（`agy`）接進 DeepSeek Harness（DSH）的插件：提供一次性的 **Antigravity subagent provider**，讓 DSH 代理透過共用的委派工具 `subagent_antigravity` 把獨立任務交給 Antigravity；同一個插件也提供左側欄的 **Antigravity** 控制台。provider 設定在 DSH 的 **Plugins** 頁面。
+把 [Antigravity CLI](https://antigravity.google)（`agy`）接進 DeepSeek Harness（DSH）的插件：提供一次性的 **Antigravity subagent provider**，讓 DSH 代理透過共用的委派工具 `subagent_antigravity` 把獨立任務交給 Antigravity；同一個插件也提供 **Antigravity** 控制台，入口預設收在左側欄的「更多」選單，可在控制台內切換到側欄獨立一行。provider 設定在 DSH 的 **Plugins** 頁面。
 
 > 不是 Google 官方插件，也不附帶或代管 Antigravity CLI；你需要自己安裝並登入 `agy`。
 
@@ -11,7 +11,7 @@
 - **一次性執行**：每次委派啟動全新的 `agy` 程序與 Antigravity 對話，在呼叫者 session 的工作區執行一個自包含任務。
 - **只回傳最終結果**：父代理收到的是最後文字回覆或固定格式的安全失敗摘要；不會收到中間推理、工具流量或 stderr。
 - **可設定的 provider**：`model`、`permissionMode`、`env` 與 `disposeGraceMs` 在 Plugins 頁面的 provider 設定中調整。
-- **Antigravity 控制台**（同一個 bundle、同一個側欄入口）：優先顯示 Antigravity CLI 版本、登入狀態、每週配額與可用模型，以及 Colab CU 餘額、方案加速器資格（可申請／方案排除的 GPU 與 TPU）、活躍 session（可手動停止）、手動確認的 T4 GPU 探測；沒有背景輪詢，也不自動啟動 VM。
+- **Antigravity 控制台**（同一個 bundle，分為「Antigravity CLI」「Colab」「介面」三個小分頁）：Antigravity CLI 分頁顯示版本、登入狀態、每週配額與可用模型；Colab 分頁顯示 CU 餘額、方案加速器資格（可申請／方案排除的 GPU 與 TPU）、活躍 session（可手動停止）、手動確認的 T4 GPU 探測與探測紀錄；介面分頁提供「側欄入口」開關。沒有背景輪詢，也不自動啟動 VM。入口預設收在左側欄的「更多」選單，開關可即時切換到側欄獨立一行或切回「更多」，入口始終保留。
 - 沒有舊版的同步工具 `antigravity_run`。
 
 ## 需求
@@ -94,7 +94,7 @@ Antigravity CLI 原生管理登入，插件不讀取也不保存你的登入憑�
 ## 權限、隱私與資料
 
 - 插件以你的使用者身分啟動 `agy`，並把提示詞、工作區路徑、provider 設定與模型/權限選項交給它。Antigravity 依它自己的設定與登入狀態處理資料、讀寫自己的紀錄。
-- 插件包含 subagent provider、共用工具，以及左側欄控制台的 Host 路由。`GET /api/dsh-antigravity/models` 執行 `agy models` 並回傳模型清單；`GET /api/colab-antigravity-console/snapshot` 讀取 Colab 餘額、方案加速器資格、session、Antigravity 版本與登入狀態；`POST /api/colab-antigravity-console/probe-t4` 只在手動確認後配置 T4；`POST /api/colab-antigravity-console/stop` 先驗證 session 端點再停止。方案資格由隨附的唯讀 `lib/colab_account.py` 透過本機 Colab CLI 的認證輔助函式取得；令牌只留在該子程序內，插件不接收、保存或回傳 OAuth token 或帳號 email。所有路由都只接受本機同源請求。
+- 插件包含 subagent provider、共用工具，以及控制台的 Host 路由。`GET /api/dsh-antigravity/models` 執行 `agy models` 並回傳模型清單；`GET /api/colab-antigravity-console/snapshot` 讀取 Colab 餘額、方案加速器資格、session、Antigravity 版本與登入狀態；`POST /api/colab-antigravity-console/probe-t4` 只在手動確認後配置 T4；`POST /api/colab-antigravity-console/stop` 先驗證 session 端點再停止；`GET`／`POST /api/colab-antigravity-console/preferences` 讀取與保存「側欄入口」開關的位置偏好（存在 `~/.dsh/cache/dsh-antigravity-cli/ui-settings.json`，只有 `more`／`sidebar` 兩個值）。方案資格由隨附的唯讀 `lib/colab_account.py` 透過本機 Colab CLI 的認證輔助函式取得；令牌只留在該子程序內，插件不接收、保存或回傳 OAuth token 或帳號 email。所有路由都只接受本機同源請求。
 - 子智能體的中間訊息、工具活動與 stderr 不會寫進父 DSH Session；stderr 只會出現在 Host 端。DSH subagent runtime 仍會在父 Session 保存這次外部委派的身分與最終終止結果（最終答案或安全摘要）。
 - 子智能體透過 DSH 的 subprocess 服務管理 `agy` 程序；`env` 設定會疊加在已清除敏感變數的父環境之上。
 - 你送給 Antigravity 的提示詞與它讀到的檔案內容會交給 Antigravity 服務依其條款處理；不要送出你不願交給該服務的資料。
@@ -112,6 +112,8 @@ Antigravity CLI 原生管理登入，插件不讀取也不保存你的登入憑�
 
 ## 版本變更
 
+- **0.9.0**：Antigravity 控制台分成「Antigravity CLI」「Colab」「介面」三個小分頁，各自只顯示對應功能區，不再把全部卡片堆在同一頁；「側欄入口」開關移到「介面」分頁，重新整理仍一次更新全部狀態。
+- **0.8.0**：Antigravity 控制台的入口預設收進左側欄的「更多」選單，不再佔用側欄一行；控制台新增「側欄入口」開關，可即時切換「側欄獨立一行」或「更多」選單，選擇由 Host 持久保存；入口不會被完全關閉，因此隨時能再開啟控制台。
 - **0.7.0**：控制台新增「Colab 方案與加速器資格」卡片，直接讀取帳號的 eligible／ineligible GPU 與 TPU，並把方案資格和容量實測分開顯示；另設獨立的「目前方案資格研判」對照區，明確區分「方案排除」與「方案允許但配置／容量失敗」，不寫入或改寫實測列。方案名稱不可得時明確標示；缺少的資格清單顯示為「未提供」而不是「無」。舊有實測結果保留，只有 T4 快速探測會更新 T4 列。
 - **0.6.1**：provider 設定表單同時掛在組合包的「設置」分頁（`plugins.bundle.config`）和原本的元件內頁（`plugins.row.config`）；兩邊共用同一份 `configForms` 設定，不用再進入內頁才能改模型、思考強度、權限模式、終止寬限或環境變數。
 - **0.6.0**：把 Antigravity 控制台整合進本插件；左側欄的單一入口同時提供 Antigravity CLI 狀態與 Colab CU / session 管理。原獨立的 `colab-console` 子套件已移除。
@@ -136,7 +138,8 @@ npm run check   # node --check subagent.js lib/agy.js client.js
 | `subagent.js` | Host：Antigravity subagent provider、設定 schema、一次性的受管 `agy` 執行、安全錯誤摘要 |
 | `lib/agy.js` | 共用 CLI 輔助：`agy` 參數、位置解析與 stream-json 轉譯 |
 | `lib/colab_account.py` | 唯讀 Colab 帳號輔助：透過 Colab CLI 的認證讀取 CU 與加速器資格，只輸出白名單欄位 |
-| `client.js` | 瀏覽器半：在 Plugins 的 bundle 設置分頁與 provider 元件內頁註冊同一份設定表單，以及左側欄 Antigravity 控制台 |
+| `lib/ui-settings.js` | Host：持久保存 Antigravity 入口的側欄位置偏好（`more`／`sidebar`） |
+| `client.js` | 瀏覽器半：在 Plugins 的 bundle 設置分頁與 provider 元件內頁註冊同一份設定表單，以及分為三個小分頁的 Antigravity 控制台與「側欄入口」開關 |
 | `cordis.patch.yml` | 插入 provider 與共用委派工具列的 bundle patch |
 | `locale/*.json` | Bundle 在 Plugins 頁面的名稱與說明（英、繁中、簡中） |
 | `icon.svg` | 原創圖標 |
@@ -149,13 +152,15 @@ npm run check   # node --check subagent.js lib/agy.js client.js
 
 ## Antigravity 控制台
 
-控制台已整合在同一插件 `dsh-antigravity-cli` 中，安裝並啟用插件後，左側欄只有 **一個** 入口 **Antigravity**。內容與安全邊界：
+控制台已整合在同一插件 `dsh-antigravity-cli` 中，安裝並啟用插件後，**Antigravity** 預設收在左側欄的「更多」選單裡，不佔用側欄一行；在「更多」點擊 **Antigravity** 即可開啟控制台。控制台以「Antigravity CLI」「Colab」「介面」三個小分頁分開功能區；「介面」分頁的「側欄入口」開關可把入口切換成側欄獨立一行（開）或收在「更多」選單（關），更改即時生效並記住；入口始終存在，不會因關閉而無法再進入設定。內容與安全邊界：
 
-- 顯示 Colab CU 餘額與活躍 session，並可手動停止 session
-- 顯示 Colab 方案加速器資格（GPU／TPU 的可申請與方案排除清單），並以時間戳與來源標示新鮮度；方案名稱未由 Colab CLI 提供時會明示並連到訂閱頁
-- 手動確認後啟動 T4 探測，讀取 GPU 名稱與 VRAM
-- 加速器探測紀錄保留先前實測；卡片下方另設唯讀的「目前方案資格研判」對照區，區分「方案允許但配置／容量失敗」與「方案排除」，不寫入或改寫實測列
-- 顯示 Antigravity CLI 版本、登入狀態、每週配額與可用模型
+- **Antigravity CLI** 分頁：顯示 Antigravity CLI 版本、登入狀態、每週配額與可用模型
+- **Colab** 分頁：
+  - 顯示 Colab CU 餘額與活躍 session，並可手動停止 session
+  - 顯示 Colab 方案加速器資格（GPU／TPU 的可申請與方案排除清單），並以時間戳與來源標示新鮮度；方案名稱未由 Colab CLI 提供時會明示並連到訂閱頁
+  - 手動確認後啟動 T4 探測，讀取 GPU 名稱與 VRAM
+  - 加速器探測紀錄保留先前實測；卡片下方另設唯讀的「目前方案資格研判」對照區，區分「方案允許但配置／容量失敗」與「方案排除」，不寫入或改寫實測列
+- **介面** 分頁：切換 Antigravity 入口在側欄或「更多」選單
 - 模型、權限模式與環境變數仍由 Plugins 頁面的 Antigravity 設定表單管理
 - 開啟頁面或重新整理只執行唯讀命令；不會自動啟動 VM，也沒有背景輪詢
 - CLI 路徑可用 `DSH_COLAB_BIN` / `DSH_ANTIGRAVITY_BIN` 覆寫；方案資格查詢使用的 Python 可用 `DSH_COLAB_PYTHON` 覆寫

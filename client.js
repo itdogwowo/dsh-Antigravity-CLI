@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
     var BUNDLE_KEY = 'dsh-antigravity-cli'
     var PROVIDER_ROW_ID = 'subagent-antigravity'
     var SLOT_KEY = BUNDLE_KEY + '#' + PROVIDER_ROW_ID
-    var CLIENT_BUILD = 'antigravity-0.6.1'
+    var CLIENT_BUILD = 'antigravity-0.9.0'
     var STYLE_ID = 'dsh-antigravity-config-style'
     var MAX_GRACE_MS = 2147483647
     var MODELS_ENDPOINT = '/api/dsh-antigravity/models'
@@ -748,6 +748,177 @@ window.__ModuleLoader__.load({
     var NS = 'colabConsole'
     var PANEL_ID = 'colab-antigravity-console'
     var ROUTE_PREFIX = '/api/colab-antigravity-console'
+    var SIDEBAR_PLACEMENTS = ['more', 'sidebar']
+    var DEFAULT_SIDEBAR_PLACEMENT = 'more'
+    var sidebarPlacement = DEFAULT_SIDEBAR_PLACEMENT
+    var sidebarPlacementWatchers = new Set()
+
+    function normalizeSidebarPlacement(value) {
+      return SIDEBAR_PLACEMENTS.indexOf(value) !== -1 ? value : DEFAULT_SIDEBAR_PLACEMENT
+    }
+
+    function getSidebarPlacement() {
+      return sidebarPlacement
+    }
+
+    function publishSidebarPlacement(value) {
+      var next = normalizeSidebarPlacement(value)
+      if (sidebarPlacement === next) return
+      sidebarPlacement = next
+      sidebarPlacementWatchers.forEach(function (watcher) {
+        try {
+          watcher(next)
+        } catch (error) {
+          // A watcher that already unmounted must not break the placement change.
+        }
+      })
+    }
+
+    function subscribeSidebarPlacement(watcher) {
+      if (typeof watcher !== 'function') return function () {}
+      sidebarPlacementWatchers.add(watcher)
+      return function () {
+        sidebarPlacementWatchers.delete(watcher)
+      }
+    }
+
+    var HYBRID_MODES = ['off', 'auto', 'pro-first', 'fast']
+    var DEFAULT_HYBRID_STATE = {
+      mode: 'off',
+      proModel: null,
+      flashModel: null,
+      metrics: { recent: [], summary: { totalRuns: 0, totalTokens: 0, proRuns: 0, flashRuns: 0 } },
+    }
+    var hybridState = {
+      mode: DEFAULT_HYBRID_STATE.mode,
+      proModel: null,
+      flashModel: null,
+      metrics: DEFAULT_HYBRID_STATE.metrics,
+    }
+    var hybridStateWatchers = new Set()
+
+    function normalizeHybridMode(value) {
+      if (typeof value === 'string') {
+        var lower = value.trim().toLowerCase()
+        if (HYBRID_MODES.indexOf(lower) !== -1) return lower
+      }
+      return 'off'
+    }
+
+    function normalizeHybridModel(value) {
+      if (typeof value !== 'string') return null
+      var trimmed = value.trim()
+      return trimmed === '' ? null : trimmed
+    }
+
+    function normalizeHybridState(raw, metricsRaw) {
+      var src = raw && typeof raw === 'object' ? raw : {}
+      var metrics = metricsRaw && typeof metricsRaw === 'object'
+        ? metricsRaw
+        : (src.metrics && typeof src.metrics === 'object' ? src.metrics : hybridState.metrics)
+      var summary = metrics && metrics.summary && typeof metrics.summary === 'object'
+        ? metrics.summary
+        : { totalRuns: 0, totalTokens: 0, proRuns: 0, flashRuns: 0 }
+      var recent = metrics && Array.isArray(metrics.recent) ? metrics.recent.slice(0, 20) : []
+      return {
+        mode: normalizeHybridMode(src.mode),
+        proModel: src.proModel === undefined ? null : normalizeHybridModel(src.proModel),
+        flashModel: src.flashModel === undefined ? null : normalizeHybridModel(src.flashModel),
+        metrics: {
+          recent: recent,
+          summary: {
+            totalRuns: typeof summary.totalRuns === 'number' ? summary.totalRuns : 0,
+            totalTokens: typeof summary.totalTokens === 'number' ? summary.totalTokens : 0,
+            proRuns: typeof summary.proRuns === 'number' ? summary.proRuns : 0,
+            flashRuns: typeof summary.flashRuns === 'number' ? summary.flashRuns : 0,
+          },
+        },
+      }
+    }
+
+    function getHybridState() {
+      return hybridState
+    }
+
+    function publishHybridState(raw, metricsRaw) {
+      var next = normalizeHybridState(raw, metricsRaw)
+      hybridState = next
+      hybridStateWatchers.forEach(function (watcher) {
+        try {
+          watcher(next)
+        } catch (error) {
+          // A watcher that already unmounted must not break updates.
+        }
+      })
+      return next
+    }
+
+    function subscribeHybridState(watcher) {
+      if (typeof watcher !== 'function') return function () {}
+      hybridStateWatchers.add(watcher)
+      return function () {
+        hybridStateWatchers.delete(watcher)
+      }
+    }
+
+    function refreshHybridState() {
+      if (typeof fetch !== 'function') return Promise.resolve(hybridState)
+      return requestJson('/hybrid', { method: 'GET' }).then(function (payload) {
+        if (payload && payload.hybrid) {
+          return publishHybridState(payload.hybrid, payload.metrics)
+        }
+        return hybridState
+      }).catch(function () {
+        return hybridState
+      })
+    }
+
+    function saveHybridPatch(patch) {
+      if (typeof fetch !== 'function') {
+        return Promise.reject(new Error('network'))
+      }
+      return requestJson('/hybrid', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(patch || {}),
+      }).then(function (payload) {
+        if (payload && payload.hybrid) {
+          return publishHybridState(payload.hybrid, payload.metrics)
+        }
+        return hybridState
+      })
+    }
+
+    var HYBRID_MODELS_URL = '/api/dsh-antigravity/models'
+    var hybridModelsCache = { status: 'idle', models: [], error: '' }
+
+    function fetchHybridModels() {
+      if (hybridModelsCache.status === 'ready' && hybridModelsCache.models.length > 0) {
+        return Promise.resolve(hybridModelsCache)
+      }
+      if (typeof fetch !== 'function') {
+        return Promise.resolve({ status: 'error', models: [], error: 'Unavailable' })
+      }
+      return fetch(HYBRID_MODELS_URL, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { accept: 'application/json' },
+      }).then(function (res) {
+        return res.json().catch(function () { return null }).then(function (body) {
+          if (!res.ok || !body || body.ok !== true || !Array.isArray(body.models)) {
+            var msg = body && typeof body.error === 'string' ? body.error : 'HTTP ' + res.status
+            hybridModelsCache = { status: 'error', models: [], error: msg }
+            return hybridModelsCache
+          }
+          hybridModelsCache = { status: 'ready', models: body.models, error: '' }
+          return hybridModelsCache
+        })
+      }).catch(function (error) {
+        var msg = error instanceof Error ? error.message : String(error)
+        hybridModelsCache = { status: 'error', models: [], error: msg }
+        return hybridModelsCache
+      })
+    }
 
     /* ------------------------------------------------------------------ *
      * Copy (Traditional Chinese + English)
@@ -756,6 +927,10 @@ window.__ModuleLoader__.load({
     var STRINGS = {
       'panel.title': ['Antigravity', 'Antigravity'],
       'page.kicker': ['Antigravity CLI', 'Antigravity CLI'],
+      'tabs.label': ['控制台分頁', 'Console sections'],
+      'tab.cli': ['Antigravity CLI', 'Antigravity CLI'],
+      'tab.colab': ['Colab', 'Colab'],
+      'tab.interface': ['介面', 'Interface'],
       'page.subtitle': [
         '查看 Antigravity CLI 登入狀態、每週餘額與模型，並管理 Colab 餘額、方案資格、活躍 session 與手動 T4 探測。',
         'Check Antigravity CLI sign-in, weekly quota and models, and manage Colab balance, plan eligibility, active sessions, and on-demand T4 probes.',
@@ -768,6 +943,75 @@ window.__ModuleLoader__.load({
         'Colab 餘額、方案資格與 session 使用本機 colab CLI 的認證查詢；此頁沒有背景輪詢或自動啟動 VM。',
         'Colab balance, plan eligibility and sessions use the local colab CLI authentication; this page has no background polling and never starts a VM automatically.',
       ],
+
+      'placement.title': ['側欄入口', 'Sidebar entry'],
+      'placement.hint': [
+        '用開關決定 Antigravity 入口放在哪裡：開啟時在左側欄顯示獨立一行，關閉時收在「更多」選單。入口始終保留，不會消失。更改會即時套用並記住。',
+        'Use the switch to choose where the Antigravity entry lives: on shows its own sidebar row, off keeps it in the More menu. The entry never disappears. Changes apply immediately and are remembered.',
+      ],
+      'placement.switchLabel': ['在側欄顯示 Antigravity', 'Show Antigravity in the sidebar'],
+      'placement.switchHint': [
+        '開啟：側欄獨立一行；關閉：收在「更多」選單',
+        'On: its own sidebar row; off: inside the More menu',
+      ],
+      'placement.whereSidebar': ['目前位置：左側欄', 'Current location: sidebar'],
+      'placement.whereMore': ['目前位置：「更多」選單', 'Current location: More menu'],
+      'placement.saved': ['已套用', 'Applied'],
+
+      'hybrid.chipPrefix': ['AGY', 'AGY'],
+      'hybrid.popoverTitle': ['DSH × Antigravity 協作模式', 'DSH × Antigravity Hybrid'],
+      'hybrid.popoverSubtitle': [
+        '協作對象：你的 DSH 主模型 ⇄ Google Antigravity CLI（下一輪對話生效）。',
+        'Coordinates your DSH main model ⇄ Google Antigravity CLI starting next turn.',
+      ],
+      'hybrid.roleFlow': [
+        '主執行：目前 DSH 主模型（改檔、跑測試） · 外派：Antigravity（agy）',
+        'Main executor: current DSH model · Delegate: Antigravity (agy)',
+      ],
+      'hybrid.mode.off.short': ['Off', 'Off'],
+      'hybrid.mode.off.label': ['關閉（僅手動委派）', 'Off (manual only)'],
+      'hybrid.mode.off.detail': [
+        '不自動注入分工指引；仍可手動呼叫 Antigravity 工具。',
+        'No auto-routing hints; Antigravity tools stay callable manually.',
+      ],
+      'hybrid.mode.auto.short': ['Auto', 'Auto'],
+      'hybrid.mode.auto.label': ['DSH 主模型 ＋ Antigravity 自動協作', 'DSH + Antigravity Auto'],
+      'hybrid.mode.auto.detail': [
+        'DSH 主模型負責日常實作；規劃、卡關 2 次除錯與 Review 才叫 Antigravity Pro。',
+        'DSH executes daily work; Antigravity Pro handles plan, 2-try debug, and review.',
+      ],
+      'hybrid.mode.pro-first.short': ['Pro+', 'Pro+'],
+      'hybrid.mode.pro-first.label': ['Antigravity 規劃 → DSH 執行 → 審查', 'Pro Plan → DSH Build → Review'],
+      'hybrid.mode.pro-first.detail': [
+        '先由 Antigravity Pro 擬計畫，DSH 主模型執行，收尾交回 Pro 審 diff。',
+        'Antigravity Pro plans first, DSH executes, then Pro reviews the diff.',
+      ],
+      'hybrid.mode.fast.short': ['Eco', 'Eco'],
+      'hybrid.mode.fast.label': ['以 DSH 為主（省 Antigravity 額度）', 'DSH First (Save AGY Quota)'],
+      'hybrid.mode.fast.detail': [
+        '盡量留給 DSH 主模型（或可選 Flash 幫手），卡關 2 次才叫 Pro。',
+        'Prefer DSH main model (and optional Flash helper); call Pro only when stuck.',
+      ],
+      'hybrid.activeBadge': ['目前', 'Active'],
+      'hybrid.recommendedBadge': ['推薦', 'Best'],
+      'hybrid.modelsSection': ['Antigravity（agy）委派模型', 'Antigravity (agy) delegate models'],
+      'hybrid.modelsHint': [
+        '僅列出 Google Antigravity CLI 可用模型，不會更動你 DSH 的主模型。',
+        'Lists only Google Antigravity CLI models; never changes your DSH main model.',
+      ],
+      'hybrid.proModel': ['主顧問 · Pro（規劃／除錯／審查）', 'Lead advisor · Pro (plan / debug / review)'],
+      'hybrid.flashModel': ['可選幫手 · Flash（平行摘要／探索，非 DSH 模型）', 'Optional helper · Flash (parallel summaries, not DSH)'],
+      'hybrid.followDefault': ['跟隨 Antigravity 預設', 'Follow Antigravity default'],
+      'hybrid.modelsLoading': ['讀取模型清單中…', 'Loading models…'],
+      'hybrid.modelsError': ['無法讀取 agy 模型清單', 'Could not load agy models'],
+      'hybrid.saveError': ['儲存混合模式失敗，請稍後再試。', 'Failed to save hybrid mode.'],
+      'hybrid.metrics': [
+        'Antigravity 近期委派：{total} 次（Pro {pro} / Flash {flash}），共 {tokens} tokens',
+        'AGY recent runs: {total} (Pro {pro} / Flash {flash}), {tokens} tokens',
+      ],
+      'hybrid.openConsole': ['開啟控制台', 'Open console'],
+      'hybrid.searchPlaceholder': ['搜尋 DSH × Antigravity 模式…', 'Search DSH × Antigravity modes…'],
+      'hybrid.searchEmpty': ['找不到符合的模式', 'No matching mode'],
 
       'action.refresh': ['重新整理', 'Refresh'],
       'action.refreshing': ['更新中…', 'Refreshing…'],
@@ -1663,6 +1907,271 @@ window.__ModuleLoader__.load({
      * Shared small components
      * ------------------------------------------------------------------ */
 
+    var MORE_ENTRY_CSS = [
+      '.cac-moreEntry{display:flex;align-items:center;gap:9px;width:100%;min-height:34px;padding:7px 10px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;text-align:left;cursor:pointer}',
+      '.cac-moreEntry:hover{background:var(--dsw-alias-bg-layer-2)}',
+      '.cac-moreEntry:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}',
+      '.cac-moreEntryIcon{display:inline-grid;place-items:center;flex:none;width:16px;height:16px;color:var(--dsw-alias-label-secondary)}',
+      '.cac-moreEntry:hover .cac-moreEntryIcon{color:var(--dsw-alias-label-primary)}',
+      '.cac-moreEntryLabel{min-width:0}',
+    ].join('')
+
+    var HYBRID_CONTROL_CSS = [
+      '.cac-hybridWrap{position:relative;display:inline-flex;align-items:center;flex:none}',
+      '.cac-hybridPill{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.24));background:transparent;color:var(--dsw-alias-label-secondary, inherit);font:inherit;font-size:12px;font-weight:550;line-height:1;white-space:nowrap;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}',
+      '.cac-hybridPill:hover{background:var(--dsw-alias-bg-layer-2, rgba(128,128,128,.12));color:var(--dsw-alias-label-primary, inherit)}',
+      '.cac-hybridPill:focus-visible{outline:2px solid var(--dsw-alias-brand-primary, #4f6ef7);outline-offset:1px}',
+      '.cac-hybridPillActive{border-color:color-mix(in srgb, var(--dsw-alias-brand-primary, #4f6ef7) 55%, transparent);background:color-mix(in srgb, var(--dsw-alias-brand-primary, #4f6ef7) 10%, transparent);color:var(--dsw-alias-label-primary, inherit)}',
+      '.cac-hybridDot{width:7px;height:7px;border-radius:999px;background:var(--dsw-alias-label-tertiary, #8e8e93);flex:none}',
+      '.cac-hybridDotAuto{background:#22c55e}',
+      '.cac-hybridDotPro{background:var(--dsw-alias-brand-primary, #4f6ef7)}',
+      '.cac-hybridDotFast{background:#f59e0b}',
+      '.cac-hybridPop{position:absolute;right:0;bottom:calc(100% + 8px);z-index:1200;width:min(320px, calc(100vw - 24px));padding:12px;border-radius:14px;border:1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.24));background:var(--dsw-alias-bg-layer-1, #fff);color:var(--dsw-alias-label-primary, #111);box-shadow:0 12px 32px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:10px;text-align:left}',
+      '.cac-hybridHead{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}',
+      '.cac-hybridTitle{margin:0;font-size:13px;font-weight:650;line-height:1.3}',
+      '.cac-hybridSub{margin:2px 0 0;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary, #666)}',
+      '.cac-hybridFlow{padding:6px 9px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.16));background:var(--dsw-alias-bg-layer-2, rgba(128,128,128,.08));font-size:11px;line-height:1.4;color:var(--dsw-alias-label-primary, #111)}',
+      '.cac-hybridModes{display:flex;flex-direction:column;gap:4px}',
+      '.cac-hybridModeBtn{display:flex;flex-direction:column;gap:2px;width:100%;padding:8px 10px;border-radius:9px;border:1px solid transparent;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}',
+      '.cac-hybridModeBtn:hover{background:var(--dsw-alias-bg-layer-2, rgba(128,128,128,.12))}',
+      '.cac-hybridModeBtn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary, #4f6ef7);outline-offset:-1px}',
+      '.cac-hybridModeBtnActive{border-color:color-mix(in srgb, var(--dsw-alias-brand-primary, #4f6ef7) 45%, transparent);background:color-mix(in srgb, var(--dsw-alias-brand-primary, #4f6ef7) 10%, transparent)}',
+      '.cac-hybridModeTop{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12.5px;font-weight:600}',
+      '.cac-hybridModeDetail{font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary, #666)}',
+      '.cac-hybridBadge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:650;background:color-mix(in srgb, var(--dsw-alias-brand-primary, #4f6ef7) 16%, transparent);color:var(--dsw-alias-brand-primary, #4f6ef7)}',
+      '.cac-hybridModels{display:flex;flex-direction:column;gap:7px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.16))}',
+      '.cac-hybridSectionLabel{font-size:11px;font-weight:650;color:var(--dsw-alias-label-secondary, #666)}',
+      '.cac-hybridField{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--dsw-alias-label-secondary, #666)}',
+      '.cac-hybridSelect{width:100%;height:30px;padding:0 8px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.24));background:var(--dsw-alias-bg-layer-2, transparent);color:var(--dsw-alias-label-primary, inherit);font:inherit;font-size:12px}',
+      '.cac-hybridNote{margin:0;font-size:11px;line-height:1.4;color:var(--dsw-alias-label-secondary, #666)}',
+      '.cac-hybridErr{margin:0;font-size:11px;color:#ef4444}',
+      '.cac-hybridFoot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.16))}',
+      '.cac-hybridLink{border:0;background:transparent;padding:4px 6px;border-radius:6px;color:var(--dsw-alias-brand-primary, #4f6ef7);font:inherit;font-size:11.5px;font-weight:600;cursor:pointer}',
+      '.cac-hybridLink:hover{background:var(--dsw-alias-bg-layer-2, rgba(128,128,128,.12))}',
+    ].join('')
+
+    function hybridDotClass(mode) {
+      if (mode === 'auto') return 'cac-hybridDot cac-hybridDotAuto'
+      if (mode === 'pro-first') return 'cac-hybridDot cac-hybridDotPro'
+      if (mode === 'fast') return 'cac-hybridDot cac-hybridDotFast'
+      return 'cac-hybridDot'
+    }
+
+    function buildHybridPopupOptions(t, currentMode) {
+      var mode = normalizeHybridMode(currentMode)
+      return HYBRID_MODES.map(function (id) {
+        var badge = id === mode
+          ? t('hybrid.activeBadge')
+          : (id === 'auto' ? t('hybrid.recommendedBadge') : undefined)
+        return {
+          id: id,
+          label: t('hybrid.mode.' + id + '.label'),
+          detail: t('hybrid.mode.' + id + '.detail'),
+          badge: badge,
+          active: id === mode,
+        }
+      })
+    }
+
+    function HybridComposerControl(props) {
+      var p = props || {}
+      var t = typeof p.t === 'function' ? p.t : function (key) { return key }
+      var [state, setState] = useState(getHybridState)
+      var [open, setOpen] = useState(false)
+      var [busy, setBusy] = useState(false)
+      var [saveError, setSaveError] = useState('')
+      var [modelsState, setModelsState] = useState(hybridModelsCache)
+      var wrapRef = useRef(null)
+
+      useEffect(function () {
+        var unsubscribe = subscribeHybridState(setState)
+        refreshHybridState()
+        return unsubscribe
+      }, [])
+
+      useEffect(function () {
+        if (!open) return undefined
+        fetchHybridModels().then(setModelsState)
+        refreshHybridState()
+        function onDocMouseDown(event) {
+          if (wrapRef.current && wrapRef.current.contains && !wrapRef.current.contains(event.target)) {
+            setOpen(false)
+          }
+        }
+        function onKeyDown(event) {
+          if (event.key === 'Escape') setOpen(false)
+        }
+        if (typeof document !== 'undefined') {
+          document.addEventListener('mousedown', onDocMouseDown)
+          document.addEventListener('keydown', onKeyDown)
+        }
+        return function () {
+          if (typeof document !== 'undefined') {
+            document.removeEventListener('mousedown', onDocMouseDown)
+            document.removeEventListener('keydown', onKeyDown)
+          }
+        }
+      }, [open])
+
+      function updatePatch(patch) {
+        if (busy) return
+        setBusy(true)
+        setSaveError('')
+        saveHybridPatch(patch).then(function (next) {
+          setState(next)
+          setBusy(false)
+        }).catch(function () {
+          setSaveError(t('hybrid.saveError'))
+          setBusy(false)
+        })
+      }
+
+      var mode = normalizeHybridMode(state && state.mode)
+      var shortLabel = t('hybrid.mode.' + mode + '.short')
+      var summary = state && state.metrics && state.metrics.summary ? state.metrics.summary : null
+      var models = modelsState && Array.isArray(modelsState.models) ? modelsState.models : []
+      function renderModelSelect(labelKey, fieldKey, currentValue) {
+        var value = currentValue || ''
+        var hasValue = value !== '' && models.some(function (item) { return item.id === value })
+        return h('label', { className: 'cac-hybridField' },
+          h('span', null, t(labelKey)),
+          h('select', {
+            className: 'cac-hybridSelect',
+            value: value,
+            disabled: busy,
+            onChange: function (event) {
+              var nextVal = event.target.value
+              var patch = {}
+              patch[fieldKey] = nextVal === '' ? null : nextVal
+              updatePatch(patch)
+            },
+          },
+          h('option', { value: '' }, t('hybrid.followDefault')),
+          value !== '' && !hasValue
+            ? h('option', { value: value }, value)
+            : null,
+          models.map(function (item) {
+            return h('option', { key: item.id, value: item.id }, item.label || item.id)
+          })),
+        )
+      }
+
+      return h(React.Fragment, null,
+        h('style', { key: 'hybrid-control-style' }, HYBRID_CONTROL_CSS),
+        h('div', { className: 'cac-hybridWrap', ref: wrapRef },
+          h('button', {
+            type: 'button',
+            className: 'cac-hybridPill' + (mode !== 'off' ? ' cac-hybridPillActive' : ''),
+            'aria-haspopup': 'dialog',
+            'aria-expanded': open,
+            title: t('hybrid.popoverTitle'),
+            onClick: function () { setOpen(function (prev) { return !prev }) },
+          },
+          h('span', { className: hybridDotClass(mode), 'aria-hidden': 'true' }),
+          h('span', null, t('hybrid.chipPrefix') + ' ' + shortLabel)),
+          open ? h('div', {
+            className: 'cac-hybridPop',
+            role: 'dialog',
+            'aria-label': t('hybrid.popoverTitle'),
+          },
+          h('div', { className: 'cac-hybridHead' },
+            h('div', null,
+              h('p', { className: 'cac-hybridTitle' }, t('hybrid.popoverTitle')),
+              h('p', { className: 'cac-hybridSub' }, t('hybrid.popoverSubtitle'))),
+            h('button', {
+              type: 'button',
+              className: 'cac-hybridLink',
+              'aria-label': t('action.close'),
+              onClick: function () { setOpen(false) },
+            }, '×')),
+          h('div', { className: 'cac-hybridFlow' }, t('hybrid.roleFlow')),
+          h('div', { className: 'cac-hybridModes', role: 'group', 'aria-label': t('hybrid.popoverTitle') },
+            HYBRID_MODES.map(function (id) {
+              var active = id === mode
+              return h('button', {
+                key: id,
+                type: 'button',
+                className: 'cac-hybridModeBtn' + (active ? ' cac-hybridModeBtnActive' : ''),
+                'aria-pressed': active,
+                disabled: busy,
+                onClick: function () { updatePatch({ mode: id }) },
+              },
+              h('span', { className: 'cac-hybridModeTop' },
+                h('span', null, t('hybrid.mode.' + id + '.label')),
+                active
+                  ? h('span', { className: 'cac-hybridBadge' }, t('hybrid.activeBadge'))
+                  : (id === 'auto' ? h('span', { className: 'cac-hybridBadge' }, t('hybrid.recommendedBadge')) : null)),
+              h('span', { className: 'cac-hybridModeDetail' }, t('hybrid.mode.' + id + '.detail')))
+            })),
+          h('div', { className: 'cac-hybridModels' },
+            h('span', { className: 'cac-hybridSectionLabel' }, t('hybrid.modelsSection')),
+            h('p', { className: 'cac-hybridNote' }, t('hybrid.modelsHint')),
+            renderModelSelect('hybrid.proModel', 'proModel', state && state.proModel),
+            renderModelSelect('hybrid.flashModel', 'flashModel', state && state.flashModel),
+            modelsState.status === 'error'
+              ? h('p', { className: 'cac-hybridNote' }, t('hybrid.modelsError'))
+              : (modelsState.status === 'idle' ? h('p', { className: 'cac-hybridNote' }, t('hybrid.modelsLoading')) : null)),
+          saveError !== '' ? h('p', { className: 'cac-hybridErr' }, saveError) : null,
+          h('div', { className: 'cac-hybridFoot' },
+            summary && summary.totalRuns > 0
+              ? h('span', { className: 'cac-hybridNote' },
+                t('hybrid.metrics')
+                  .replace('{total}', String(summary.totalRuns))
+                  .replace('{pro}', String(summary.proRuns))
+                  .replace('{flash}', String(summary.flashRuns))
+                  .replace('{tokens}', String(summary.totalTokens)))
+              : h('span', { className: 'cac-hybridNote' }, '/agy'),
+            typeof p.onOpenConsole === 'function'
+              ? h('button', {
+                type: 'button',
+                className: 'cac-hybridLink',
+                onClick: function () {
+                  setOpen(false)
+                  p.onOpenConsole()
+                },
+              }, t('hybrid.openConsole'))
+              : null))
+          : null),
+      )
+    }
+
+    /**
+     * Row for the sidebar's More menu. The Antigravity console has no row of
+     * its own in the sidebar; this entry is its only launcher.
+     */
+    function SidebarMoreEntry(props) {
+      var p = props || {}
+      var t = typeof p.t === 'function' ? p.t : function(key) { return key }
+      var label = t('panel.title')
+      function open() {
+        try {
+          if (typeof p.onDismiss === 'function') p.onDismiss()
+        } catch (error) {
+          // The menu may already be closed.
+        }
+        try {
+          if (typeof p.onOpenPanel === 'function') p.onOpenPanel()
+        } catch (error) {
+          // Opening the console is best-effort navigation.
+        }
+      }
+      return h(React.Fragment, null,
+        h('style', { key: 'more-entry-style' }, MORE_ENTRY_CSS),
+        h('button', {
+          type: 'button',
+          role: 'menuitem',
+          className: 'cac-moreEntry',
+          key: 'more-entry',
+          onClick: open,
+        },
+        h('span', { className: 'cac-moreEntryIcon', 'aria-hidden': 'true' },
+          h(ConsoleGlyph, { size: 16, active: false }),
+        ),
+        h('span', { className: 'cac-moreEntryLabel' }, label),
+        ),
+      )
+    }
+
     function SidebarEntryIcon(props) {
       var p = props || {}
       return h('span', { className: 'cac-sidebarIcon' },
@@ -2455,6 +2964,128 @@ window.__ModuleLoader__.load({
       )
     }
 
+    function PanelGlyph(props) {
+      var p = props || {}
+      return h(Glyph, { size: p.size || 16 },
+        h('rect', { key: 'frame', x: 3.5, y: 4.5, width: 17, height: 15, rx: 3 }),
+        h('path', { key: 'divider', d: 'M9.5 5v14' }),
+      )
+    }
+
+    function ConsoleTabs(props) {
+      var t = props.t
+      var active = props.active
+      var tabs = [
+        { id: 'cli', label: t('tab.cli'), Icon: SparkGlyph },
+        { id: 'colab', label: t('tab.colab'), Icon: ServerGlyph },
+        { id: 'interface', label: t('tab.interface'), Icon: PanelGlyph },
+      ]
+
+      function select(next) {
+        if (typeof props.onChange === 'function') props.onChange(next)
+      }
+
+      function onKeyDown(event) {
+        var current = 0
+        for (var i = 0; i < tabs.length; i += 1) {
+          if (tabs[i].id === active) current = i
+        }
+        var next = null
+        if (event.key === 'ArrowRight') next = (current + 1) % tabs.length
+        else if (event.key === 'ArrowLeft') next = (current - 1 + tabs.length) % tabs.length
+        else if (event.key === 'Home') next = 0
+        else if (event.key === 'End') next = tabs.length - 1
+        if (next === null) return
+        event.preventDefault()
+        var target = tabs[next]
+        select(target.id)
+        if (typeof document !== 'undefined') {
+          var node = document.getElementById('cac-tab-' + target.id)
+          if (node !== null && node !== undefined && typeof node.focus === 'function') node.focus()
+        }
+      }
+
+      return h('div', {
+        className: 'cac-tabs',
+        role: 'tablist',
+        'aria-label': t('tabs.label'),
+        onKeyDown: onKeyDown,
+      }, tabs.map(function (item) {
+        var selected = item.id === active
+        return h('button', {
+          key: item.id,
+          id: 'cac-tab-' + item.id,
+          type: 'button',
+          role: 'tab',
+          'aria-selected': selected,
+          'aria-controls': 'cac-tabpanel',
+          tabIndex: selected ? 0 : -1,
+          className: 'cac-tab',
+          onClick: function () {
+            select(item.id)
+          },
+        },
+        h('span', { className: 'cac-tabIcon', 'aria-hidden': 'true' }, h(item.Icon, { size: 14 })),
+        h('span', { className: 'cac-tabLabel' }, item.label),
+        )
+      }))
+    }
+
+    /**
+     * Card that switches the Antigravity launcher between its own row in the
+     * left sidebar (on) and the sidebar's More menu (off). There is no hidden
+     * state: the entry always stays reachable, so this page can always be
+     * opened again. The choice is persisted by the Host preferences route.
+     */
+    function PlacementCard(props) {
+      var t = props.t
+      var placement = normalizeSidebarPlacement(props.placement)
+      var inSidebar = placement === 'sidebar'
+      var saving = props.saving === true
+      var notice = props.notice || null
+      return h('section', {
+        className: 'cac-card cac-placementCard',
+        'aria-labelledby': 'cac-placement-title',
+      },
+      h(CardHead, {
+        titleId: 'cac-placement-title',
+        icon: h(PanelGlyph, { size: 18 }),
+        title: t('placement.title'),
+        right: saving ? h(Spinner, { small: true }) : null,
+      }),
+      h('p', { className: 'cac-placementHint' }, t('placement.hint')),
+      h('div', { className: 'cac-placementSwitchRow' },
+        h('div', { className: 'cac-placementSwitchCopy' },
+          h('strong', { id: 'cac-placement-switch-label' }, t('placement.switchLabel')),
+          h('span', null, t('placement.switchHint')),
+        ),
+        h('button', {
+          type: 'button',
+          role: 'switch',
+          'aria-checked': inSidebar,
+          'aria-labelledby': 'cac-placement-switch-label',
+          className: 'cac-placementSwitch' + (inSidebar ? ' cac-placementSwitchOn' : ''),
+          disabled: saving,
+          onClick: function () {
+            if (typeof props.onChange === 'function') {
+              props.onChange(inSidebar ? 'more' : 'sidebar')
+            }
+          },
+        },
+        h('span', { className: 'cac-placementSwitchThumb', 'aria-hidden': 'true' }),
+        ),
+      ),
+      h('p', { className: 'cac-placementWhere' },
+        inSidebar ? t('placement.whereSidebar') : t('placement.whereMore')),
+      notice !== null
+        ? h('p', {
+          className: 'cac-placementNotice',
+          role: notice.tone === 'error' ? 'alert' : 'status',
+        }, notice.tone === 'error' ? notice.text : t(notice.key))
+        : null,
+      )
+    }
+
     /* ------------------------------------------------------------------ *
      * HTTP client for this plugin's Host routes
      * ------------------------------------------------------------------ */
@@ -2510,6 +3141,10 @@ window.__ModuleLoader__.load({
       var [dialog, setDialog] = useState(null)
       var [notice, setNotice] = useState(null)
       var [loadError, setLoadError] = useState(null)
+      var [placement, setPlacement] = useState(getSidebarPlacement)
+      var [placementSaving, setPlacementSaving] = useState(false)
+      var [placementNotice, setPlacementNotice] = useState(null)
+      var [tab, setTab] = useState('cli')
       var mountedRef = useRef(true)
       var busyRef = useRef(null)
       var refreshingRef = useRef(false)
@@ -2519,6 +3154,12 @@ window.__ModuleLoader__.load({
         return function () {
           mountedRef.current = false
         }
+      }, [])
+
+      useEffect(function () {
+        return subscribeSidebarPlacement(function (next) {
+          setPlacement(next)
+        })
       }, [])
 
       useEffect(function () {
@@ -2572,6 +3213,35 @@ window.__ModuleLoader__.load({
         } finally {
           refreshingRef.current = false
           if (mountedRef.current) setRefreshing(false)
+        }
+      }
+
+      async function changePlacement(next) {
+        var target = normalizeSidebarPlacement(next)
+        if (placementSaving || target === placement) return
+        setPlacementSaving(true)
+        setPlacementNotice(null)
+        try {
+          var payload = await requestJson('/preferences', {
+            method: 'POST',
+            headers: { accept: 'application/json', 'content-type': 'application/json' },
+            body: JSON.stringify({ sidebarPlacement: target }),
+          })
+          if (!mountedRef.current) return
+          var saved = normalizeSidebarPlacement(
+            payload.preferences && payload.preferences.sidebarPlacement,
+          )
+          publishSidebarPlacement(saved)
+          setPlacement(saved)
+          setPlacementNotice({ tone: 'success', key: 'placement.saved' })
+        } catch (error) {
+          if (!mountedRef.current) return
+          setPlacementNotice({
+            tone: 'error',
+            text: describeError(t, { code: errorCodeOf(error) }),
+          })
+        } finally {
+          if (mountedRef.current) setPlacementSaving(false)
         }
       }
 
@@ -2827,45 +3497,71 @@ window.__ModuleLoader__.load({
             ),
           ),
           banners.length > 0 ? h('div', { className: 'cac-banners' }, banners) : null,
-          h('div', { className: 'cac-top' },
-            h(AntigravityCard, {
-              key: 'agy',
-              t: t,
-              snapshot: snapshot,
-              loading: loading,
-            }),
-            h(BalanceCard, {
-              key: 'balance',
-              t: t,
-              snapshot: snapshot,
-              loading: initialChecking,
-            }),
-            h(SessionsCard, {
-              key: 'sessions',
-              t: t,
-              snapshot: snapshot,
-              loading: loading,
-              refreshing: refreshing,
-              action: action,
-              onStop: openStopDialog,
-            }),
-            h(ProbeCard, {
-              key: 'probe',
-              t: t,
-              snapshot: snapshot,
-              loading: loading,
-              refreshing: refreshing,
-              action: action,
-              onOpenProbe: openProbeDialog,
-            }),
-          ),
-          h(PlanCard, {
-            key: 'plan',
+          h(ConsoleTabs, {
+            key: 'tabs',
             t: t,
-            snapshot: snapshot,
-            loading: loading,
+            active: tab,
+            onChange: function (next) {
+              setTab(next)
+            },
           }),
-          h(HistoryCard, { t: t, snapshot: snapshot }),
+          h('div', {
+            key: 'tabpanel',
+            className: 'cac-tabPanel',
+            role: 'tabpanel',
+            id: 'cac-tabpanel',
+            'aria-labelledby': 'cac-tab-' + tab,
+          },
+          tab === 'cli' ? h('div', { key: 'cli', className: 'cac-cliPanel' },
+            h(AntigravityCard, {
+              t: t,
+              snapshot: snapshot,
+              loading: loading,
+            }),
+          ) : null,
+          tab === 'colab' ? h(React.Fragment, { key: 'colab' },
+            h('div', { className: 'cac-colabTop' },
+              h(BalanceCard, {
+                t: t,
+                snapshot: snapshot,
+                loading: initialChecking,
+              }),
+              h(SessionsCard, {
+                t: t,
+                snapshot: snapshot,
+                loading: loading,
+                refreshing: refreshing,
+                action: action,
+                onStop: openStopDialog,
+              }),
+              h(ProbeCard, {
+                t: t,
+                snapshot: snapshot,
+                loading: loading,
+                refreshing: refreshing,
+                action: action,
+                onOpenProbe: openProbeDialog,
+              }),
+            ),
+            h(PlanCard, {
+              t: t,
+              snapshot: snapshot,
+              loading: loading,
+            }),
+            h(HistoryCard, { t: t, snapshot: snapshot }),
+          ) : null,
+          tab === 'interface' ? h('div', { key: 'interface', className: 'cac-interfacePanel' },
+            h(PlacementCard, {
+              t: t,
+              placement: placement,
+              saving: placementSaving,
+              notice: placementNotice,
+              onChange: function (next) {
+                void changePlacement(next)
+              },
+            }),
+          ) : null,
+          ),
           h('p', { className: 'cac-pageFoot' },
             h(InfoGlyph, { size: 14 }),
             h('span', null, t('page.footer')),
@@ -3067,10 +3763,65 @@ window.__ModuleLoader__.load({
 }
 
 /* Cards and layout */
-.cac-top {
-  display: grid; gap: 16px; margin-top: 20px; align-items: stretch;
+.cac-tabs {
+  display: flex; align-items: center; gap: 2px;
+  margin-top: 18px; border-bottom: 1px solid var(--cac-line-soft);
+  overflow-x: auto; scrollbar-width: none;
+}
+.cac-tabs::-webkit-scrollbar { display: none; }
+.cac-tab {
+  position: relative; flex: none; display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 12px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--cac-muted); font: inherit; font-size: 12.5px; line-height: 1.4; font-weight: 550;
+  white-space: nowrap; cursor: pointer;
+}
+.cac-tab:hover { color: var(--cac-ink); background: var(--cac-hover); }
+.cac-tab:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+.cac-tab[aria-selected="true"] { color: var(--cac-ink); font-weight: 650; }
+.cac-tab[aria-selected="true"]::after {
+  content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px;
+  border-radius: 2px; background: var(--dsw-alias-brand-primary);
+}
+.cac-tabIcon { display: inline-flex; align-items: center; color: inherit; }
+.cac-tabPanel { margin-top: 16px; }
+.cac-placementCard { margin-top: 0; }
+.cac-placementHint { margin: 8px 0 0; font-size: 12px; line-height: 1.55; color: var(--cac-muted); }
+.cac-placementSwitchRow {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  margin-top: 12px; padding: 11px 12px;
+  border: 1px solid var(--cac-line-soft); border-radius: 10px;
+  background: var(--cac-surface-soft);
+}
+.cac-placementSwitchCopy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cac-placementSwitchCopy strong { font-size: 12.5px; line-height: 1.4; font-weight: 600; }
+.cac-placementSwitchCopy span { font-size: 11px; line-height: 1.5; color: var(--cac-muted); }
+.cac-placementSwitch {
+  position: relative; flex: none; width: 42px; height: 24px; padding: 0;
+  border: 1px solid var(--cac-line); border-radius: 999px;
+  background: var(--cac-surface); cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.cac-placementSwitch:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
+.cac-placementSwitch:disabled { opacity: 0.58; cursor: default; }
+.cac-placementSwitchThumb {
+  position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--cac-muted);
+  transition: transform 120ms ease, background 120ms ease;
+}
+.cac-placementSwitchOn {
+  border-color: var(--dsw-alias-brand-primary);
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, var(--cac-surface));
+}
+.cac-placementSwitchOn .cac-placementSwitchThumb {
+  transform: translateX(18px); background: var(--dsw-alias-brand-primary);
+}
+.cac-placementWhere { margin: 10px 0 0; font-size: 11.5px; line-height: 1.55; color: var(--cac-muted); }
+.cac-placementNotice { margin: 4px 0 0; font-size: 11.5px; line-height: 1.55; color: var(--cac-muted); }
+.cac-placementNotice[role="alert"] { color: var(--cac-error-text); }
+.cac-colabTop {
+  display: grid; gap: 16px; align-items: stretch;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-areas: "agy" "balance" "sessions" "probe";
+  grid-template-areas: "balance" "sessions" "probe";
 }
 .cac-balance { grid-area: balance; }
 .cac-sessions { grid-area: sessions; }
@@ -3330,7 +4081,7 @@ window.__ModuleLoader__.load({
 
 /* Banners */
 .cac-banners { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
-.cac-banners + .cac-top { margin-top: 16px; }
+.cac-banners + .cac-tabs { margin-top: 14px; }
 .cac-notice {
   display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border-radius: 12px;
   border: 1px solid var(--cac-line); background: var(--cac-surface-soft);
@@ -3397,10 +4148,9 @@ window.__ModuleLoader__.load({
 /* Responsive layout. Media queries rather than size containment keep the fixed
    confirmation backdrop anchored to the viewport even while this page scrolls. */
 @media (min-width: 1180px) {
-  .cac-top {
+  .cac-colabTop {
     grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.92fr);
     grid-template-areas:
-      "agy agy"
       "balance sessions"
       "probe probe";
   }
@@ -3476,23 +4226,170 @@ window.__ModuleLoader__.load({
         }
       }
 
+      function openConsolePanel() {
+        var current = readLayout(ctx) || layout
+        if (current && typeof current.selectPanel === 'function') {
+          try {
+            current.selectPanel(PANEL_ID)
+          } catch (error) {
+            // Opening the console is best-effort navigation.
+          }
+        }
+      }
+
       ctx.effect(function () {
         return ctx.locale.register(NS, { zh: zh, en: en })
       }, 'colab-antigravity-console: dictionaries')
 
+      var placementDisposer = null
+      var activePlacement = null
+
+      function applyPlacement(value) {
+        var mode = normalizeSidebarPlacement(value)
+        if (activePlacement === mode) return
+        if (placementDisposer !== null) {
+          try {
+            placementDisposer()
+          } catch (error) {
+            // The previous registration may already be disposed.
+          }
+          placementDisposer = null
+        }
+        activePlacement = mode
+        if (mode === 'sidebar') {
+          placementDisposer = ctx.slots.inject('sidebar.panellist', function () {
+            return ctx.slots.register({
+              name: 'sidebar.panellist',
+              id: PANEL_ID,
+              order: 50,
+              label: function () {
+                return t('panel.title')
+              },
+              locale: NS,
+            }, SidebarEntryIcon)
+          })
+        } else if (mode === 'more') {
+          placementDisposer = ctx.slots.inject('sidebar.panellist.actions', function () {
+            return ctx.slots.register({
+              name: 'sidebar.panellist.actions',
+              id: 'colab-antigravity-console:more-entry',
+              order: -5,
+              locale: NS,
+              inject: function () {
+                return { onOpenPanel: openConsolePanel }
+              },
+            }, SidebarMoreEntry)
+          })
+        }
+      }
+
       ctx.effect(function () {
-        return ctx.slots.inject('sidebar.panellist', function () {
-          return ctx.slots.register({
-            name: 'sidebar.panellist',
-            id: PANEL_ID,
-            order: 50,
-            label: function () {
-              return t('panel.title')
-            },
-            locale: NS,
-          }, SidebarEntryIcon)
+        var disposed = false
+        var unsubscribe = subscribeSidebarPlacement(function (next) {
+          if (!disposed) applyPlacement(next)
         })
-      }, 'colab-antigravity-console: sidebar entry')
+        applyPlacement(getSidebarPlacement())
+        if (typeof fetch === 'function') {
+          requestJson('/preferences', { method: 'GET' }).then(function (payload) {
+            if (disposed) return
+            var saved = normalizeSidebarPlacement(
+              payload.preferences && payload.preferences.sidebarPlacement,
+            )
+            publishSidebarPlacement(saved)
+          }).catch(function () {
+            // Keep the safe More default while the Host preference is unavailable.
+          })
+        }
+        return function () {
+          disposed = true
+          unsubscribe()
+          if (placementDisposer !== null) {
+            try {
+              placementDisposer()
+            } catch (error) {
+              // Registration may already be gone with the plugin.
+            }
+            placementDisposer = null
+          }
+          activePlacement = null
+        }
+      }, 'colab-antigravity-console: sidebar placement')
+
+      ctx.effect(function () {
+        return ctx.slots.inject('conversation.input.right', function () {
+          return ctx.slots.register({
+            name: 'conversation.input.right',
+            id: 'dsh-antigravity-cli:hybrid-control',
+            order: 20,
+            locale: NS,
+            inject: function () {
+              return { t: t, onOpenConsole: openConsolePanel }
+            },
+          }, HybridComposerControl)
+        })
+      }, 'colab-antigravity-console: hybrid composer control')
+
+      function registerCommandUi(commandUi) {
+        if (!commandUi || typeof commandUi.decorate !== 'function') return undefined
+        return commandUi.decorate('agy', {
+          kind: 'popupSelect',
+          searchLabels: function () {
+            return {
+              placeholder: t('hybrid.searchPlaceholder'),
+              empty: t('hybrid.searchEmpty'),
+            }
+          },
+          options: function () {
+            return refreshHybridState().then(function (current) {
+              return buildHybridPopupOptions(t, current.mode)
+            })
+          },
+          onSelect: function (option) {
+            var nextMode = normalizeHybridMode(option && option.id)
+            return saveHybridPatch({ mode: nextMode }).then(function () {})
+          },
+        })
+      }
+
+      ctx.effect(function () {
+        var direct = null
+        try {
+          direct = typeof ctx.get === 'function' ? ctx.get('commandUi') : ctx.commandUi
+        } catch (error) {
+          direct = null
+        }
+        if (direct && typeof direct.decorate === 'function') {
+          return registerCommandUi(direct)
+        }
+        if (typeof ctx.inject === 'function') {
+          var disposed = false
+          var activeDispose = null
+          try {
+            ctx.inject(['commandUi'], function (child) {
+              if (disposed) return
+              var svc = child && child.commandUi ? child.commandUi : null
+              activeDispose = registerCommandUi(svc)
+              if (typeof child.effect === 'function' && typeof activeDispose === 'function') {
+                child.effect(function () { return activeDispose }, 'dsh-antigravity-cli: /agy popup')
+              }
+            })
+          } catch (error) {
+            // Optional commandUi integration: degrade gracefully when absent.
+          }
+          return function () {
+            disposed = true
+            if (typeof activeDispose === 'function') {
+              try {
+                activeDispose()
+              } catch (error) {
+                // Already disposed.
+              }
+              activeDispose = null
+            }
+          }
+        }
+        return undefined
+      }, 'dsh-antigravity-cli: /agy commandUi popup')
 
       ctx.effect(function () {
         return ctx.slots.inject('main', function () {
@@ -3554,6 +4451,19 @@ window.__ModuleLoader__.load({
         planAcceleratorLabel: planAcceleratorLabel,
         PlanCard: PlanCard,
         ConfirmDialog: ConfirmDialog,
+        SidebarMoreEntry: SidebarMoreEntry,
+        SidebarEntryIcon: SidebarEntryIcon,
+        PlacementCard: PlacementCard,
+        ConsoleTabs: ConsoleTabs,
+        getSidebarPlacement: getSidebarPlacement,
+        publishSidebarPlacement: publishSidebarPlacement,
+        normalizeSidebarPlacement: normalizeSidebarPlacement,
+        HYBRID_MODES: HYBRID_MODES,
+        HybridComposerControl: HybridComposerControl,
+        buildHybridPopupOptions: buildHybridPopupOptions,
+        getHybridState: getHybridState,
+        publishHybridState: publishHybridState,
+        normalizeHybridState: normalizeHybridState,
       },
     }
     })(require)

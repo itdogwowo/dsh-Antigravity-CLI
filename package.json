@@ -1,6 +1,6 @@
 {
   "name": "dsh-antigravity-cli",
-  "version": "0.7.0",
+  "version": "0.9.0",
   "private": true,
   "description": "Antigravity CLI subagent provider with an integrated Antigravity left-sidebar console for DSH, including Colab session tools.",
   "license": "MIT",
@@ -20,13 +20,16 @@
     "lib/cli.js",
     "lib/colab_account.py",
     "lib/errors.js",
+    "lib/hybrid.js",
     "lib/initial.js",
     "lib/parsers.js",
     "lib/routes.js",
     "lib/service.js",
+    "lib/ui-settings.js",
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
+    "skills/antigravity-hybrid/SKILL.md",
     "icon.svg",
     "README.md",
     "LICENSE"
@@ -54,7 +57,7 @@
   },
   "scripts": {
     "test": "node --test --test-isolation=none \"test/*.test.js\"",
-    "check": "node --check subagent.js && node --check lib/agy.js && node --check lib/cli.js && node --check lib/errors.js && node --check lib/initial.js && node --check lib/parsers.js && node --check lib/routes.js && node --check lib/service.js && node --check client.js && node --check index.js"
+    "check": "node --check subagent.js && node --check lib/agy.js && node --check lib/cli.js && node --check lib/errors.js && node --check lib/hybrid.js && node --check lib/initial.js && node --check lib/parsers.js && node --check lib/routes.js && node --check lib/service.js && node --check lib/ui-settings.js && node --check client.js && node --check index.js"
   },
   "keywords": [
     "dsh",

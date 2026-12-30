@@ -45,6 +45,7 @@ test('client applies its locale dictionaries and all slot registrations', () => 
   const yielded = []
   const slotOwners = []
   const localeRegistrations = []
+  const cleanups = []
   const locale = {
     bind() {
       return (key) => key
@@ -57,20 +58,34 @@ test('client applies its locale dictionaries and all slot registrations', () => 
   const slots = {
     inject(owner, callback) {
       slotOwners.push(owner)
+      const disposers = []
+      const track = (value) => {
+        if (typeof value === 'function') disposers.push(value)
+      }
       const result = callback()
       if (result && typeof result.next === 'function') {
         let step = result.next()
         while (!step.done) {
           yielded.push(step.value)
+          track(step.value)
           step = result.next()
         }
+        track(step.value)
       } else if (typeof result === 'function') {
         yielded.push(result)
+        track(result)
+      }
+      return () => {
+        for (const dispose of disposers) dispose()
       }
     },
     register(options, component) {
-      registrations.push({ options, component })
-      return () => {}
+      const entry = { options, component }
+      registrations.push(entry)
+      return () => {
+        const index = registrations.indexOf(entry)
+        if (index !== -1) registrations.splice(index, 1)
+      }
     },
   }
   const providerForm = {
@@ -88,19 +103,25 @@ test('client applies its locale dictionaries and all slot registrations', () => 
       return register()
     },
   }
+  const layout = {
+    selected: null,
+    selectPanel(id) { this.selected = id },
+  }
   const ctx = {
     slots,
     locale,
     configForms,
+    layout,
     get(name) {
       if (name === 'locale') return locale
       if (name === 'slots') return slots
       if (name === 'configForms') return configForms
+      if (name === 'layout') return layout
       return undefined
     },
     effect(callback) {
       const cleanup = callback()
-      if (typeof cleanup === 'function') cleanup()
+      if (typeof cleanup === 'function') cleanups.push(cleanup)
     },
   }
 
@@ -112,9 +133,18 @@ test('client applies its locale dictionaries and all slot registrations', () => 
   }
   assert.deepEqual(
     registrations.map((entry) => entry.options.name).sort(),
-    ['main', 'plugins.bundle.config', 'plugins.row.config', 'sidebar.panellist'],
+    ['conversation.input.right', 'main', 'plugins.bundle.config', 'plugins.row.config', 'sidebar.panellist.actions'],
   )
-  assert.deepEqual(slotOwners.sort(), ['main', 'plugins.bundle.config', 'plugins.row.config', 'sidebar.panellist'])
+  assert.deepEqual(
+    slotOwners.sort(),
+    ['conversation.input.right', 'main', 'plugins.bundle.config', 'plugins.row.config', 'sidebar.panellist.actions'],
+  )
+  const hybridControl = registrations.find((entry) => entry.options.name === 'conversation.input.right')
+  assert.equal(hybridControl.options.id, 'dsh-antigravity-cli:hybrid-control')
+  assert.equal(hybridControl.options.order, 20)
+  assert.equal(hybridControl.options.locale, 'colabConsole')
+  hybridControl.options.inject().onOpenConsole()
+  assert.equal(layout.selected, 'colab-antigravity-console')
   const bundleConfig = registrations.find((entry) => entry.options.name === 'plugins.bundle.config')
   assert.equal(bundleConfig.options.key, 'dsh-antigravity-cli')
   assert.equal(bundleConfig.options.locale, 'antigravity')
@@ -126,6 +156,126 @@ test('client applies its locale dictionaries and all slot registrations', () => 
     'antigravity')
   assert.equal(registrations.find((entry) => entry.options.name === 'main').options.key,
       'colab-antigravity-console')
+  const moreEntry = registrations.find((entry) => entry.options.name === 'sidebar.panellist.actions')
+  assert.equal(moreEntry.options.id, 'colab-antigravity-console:more-entry')
+  assert.equal(moreEntry.options.order, -5)
+  assert.equal(moreEntry.options.locale, 'colabConsole')
+  assert.equal(registrations.some((entry) => entry.options.name === 'sidebar.panellist'), false)
+  moreEntry.options.inject().onOpenPanel()
+  assert.equal(layout.selected, 'colab-antigravity-console')
+
+  const consoleTest = plugin.__consoleTest
+  assert.equal(consoleTest.getSidebarPlacement(), 'more')
+  consoleTest.publishSidebarPlacement('sidebar')
+  assert.ok(registrations.some((entry) => entry.options.name === 'sidebar.panellist'))
+  assert.equal(registrations.some((entry) => entry.options.name === 'sidebar.panellist.actions'), false)
+  consoleTest.publishSidebarPlacement('more')
+  assert.equal(registrations.some((entry) => entry.options.name === 'sidebar.panellist'), false)
+  assert.equal(registrations.some((entry) => entry.options.name === 'sidebar.panellist.actions'), true)
+})
+
+test('sidebar More entry opens the Antigravity console and dismisses the menu', () => {
+  const React = {
+    Fragment: 'fragment',
+    createElement(type, props, ...children) {
+      return { type, props: { ...(props || {}), children } }
+    },
+  }
+  const { plugin } = loadClient(React)
+  const entry = plugin.__consoleTest.SidebarMoreEntry
+  const events = []
+  const tree = entry({
+    t: (key) => key,
+    onDismiss: () => events.push('dismiss'),
+    onOpenPanel: () => events.push('open'),
+  })
+  const button = tree.props.children[1]
+  assert.equal(button.type, 'button')
+  assert.equal(button.props.role, 'menuitem')
+  assert.equal(button.props.className, 'cac-moreEntry')
+  assert.equal(button.props.children[1].props.children[0], 'panel.title')
+  button.props.onClick()
+  assert.deepEqual(events, ['dismiss', 'open'])
+})
+
+test('placement card switches the sidebar entry on and off without hiding it', () => {
+  const React = {
+    createElement(type, props, ...children) {
+      return { type, props: { ...(props || {}), children } }
+    },
+  }
+  const { plugin } = loadClient(React)
+  const events = []
+  const PlacementCard = plugin.__consoleTest.PlacementCard
+  const offCard = PlacementCard({
+    t: (key) => key,
+    placement: 'more',
+    saving: false,
+    notice: null,
+    onChange: (value) => events.push(value),
+  })
+  assert.equal(offCard.type, 'section')
+  const offSwitch = offCard.props.children
+    .flatMap((child) => (child && child.props && Array.isArray(child.props.children) ? child.props.children : []))
+    .find((child) => child && child.props && child.props.role === 'switch')
+  assert.ok(offSwitch)
+  assert.equal(offSwitch.props['aria-checked'], false)
+  assert.equal(offSwitch.props.className, 'cac-placementSwitch')
+  assert.ok(JSON.stringify(offCard).includes('placement.whereMore'))
+  offSwitch.props.onClick()
+  assert.deepEqual(events, ['sidebar'])
+
+  const onCard = PlacementCard({
+    t: (key) => key,
+    placement: 'sidebar',
+    saving: false,
+    notice: null,
+    onChange: (value) => events.push(value),
+  })
+  const onSwitch = onCard.props.children
+    .flatMap((child) => (child && child.props && Array.isArray(child.props.children) ? child.props.children : []))
+    .find((child) => child && child.props && child.props.role === 'switch')
+  assert.equal(onSwitch.props['aria-checked'], true)
+  assert.equal(onSwitch.props.className, 'cac-placementSwitch cac-placementSwitchOn')
+  assert.ok(JSON.stringify(onCard).includes('placement.whereSidebar'))
+  onSwitch.props.onClick()
+  assert.deepEqual(events, ['sidebar', 'more'])
+})
+
+test('console tabs separate the CLI, Colab, and interface sections', () => {
+  const React = {
+    createElement(type, props, ...children) {
+      return { type, props: { ...(props || {}), children } }
+    },
+  }
+  const { plugin } = loadClient(React)
+  const events = []
+  const bar = plugin.__consoleTest.ConsoleTabs({
+    t: (key) => key,
+    active: 'cli',
+    onChange: (id) => events.push(id),
+  })
+  assert.equal(bar.type, 'div')
+  assert.equal(bar.props.role, 'tablist')
+  const tabs = bar.props.children[0]
+  assert.equal(tabs.length, 3)
+  assert.deepEqual(Array.from(tabs, (tab) => tab.props.id), ['cac-tab-cli', 'cac-tab-colab', 'cac-tab-interface'])
+  assert.deepEqual(Array.from(tabs, (tab) => tab.props['aria-selected']), [true, false, false])
+  assert.deepEqual(Array.from(tabs, (tab) => tab.props['aria-controls']),
+    ['cac-tabpanel', 'cac-tabpanel', 'cac-tabpanel'])
+  assert.deepEqual(Array.from(tabs, (tab) => tab.props.children[1].props.children[0]),
+    ['tab.cli', 'tab.colab', 'tab.interface'])
+
+  tabs[1].props.onClick()
+  assert.deepEqual(events, ['colab'])
+  const next = plugin.__consoleTest.ConsoleTabs({
+    t: (key) => key,
+    active: 'colab',
+    onChange: (id) => events.push(id),
+  })
+  next.props.onKeyDown({ key: 'ArrowRight', preventDefault() {} })
+  next.props.onKeyDown({ key: 'Home', preventDefault() {} })
+  assert.deepEqual(events, ['colab', 'interface', 'cli'])
 })
 
 test('bundle view adapts the shared provider form and stays subscribed', async () => {

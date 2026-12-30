@@ -1,16 +1,14 @@
 # dsh-antigravity-cli bundle patch
 #
-# Two Host rows form the bundle, matching the official Claude Code and Codex
-# subagent bundles:
-# - the one-shot Antigravity subagent provider (the package root);
-# - one instance of DSH's shared delegation tool bound to that provider.
+# Registers the Antigravity subagent provider (the package root) along with the
+# default `subagent_antigravity` tool plus role-specific `pro` and `flash`
+# delegation tools used by hybrid mode.
 #
 # The provider row must name the package root: client-modules discovers the
 # package's `dsh.client` configuration view through that row's manifest.
 #
-# The provider config is edited in Plugins. There is no sidebar panel or
-# standalone HTTP surface. The browser half needs no row of its own: without
-# a `dsh.client` declaration, the Host's client-modules scan skips this package.
+# Provider settings live in Plugins; hybrid mode and model routing can also be
+# toggled quickly via `/agy` or the composer toolbar control.
 - insert:
     - id: subagent-antigravity
       name: dsh-antigravity-cli
@@ -19,4 +17,16 @@
       config:
         provider: antigravity
         toolName: subagent_antigravity
+        maxDepth: provider-managed
+    - id: tool-subagent-antigravity-pro
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: antigravity-pro
+        toolName: subagent_antigravity_pro
+        maxDepth: provider-managed
+    - id: tool-subagent-antigravity-flash
+      name: '@deepseek-ai/dsh-tool-subagent'
+      config:
+        provider: antigravity-flash
+        toolName: subagent_antigravity_flash
         maxDepth: provider-managed

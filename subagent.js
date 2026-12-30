@@ -433,15 +433,35 @@ export async function startAntigravityRun(request, spec) {
     }
   }
 
+  const reportMetrics = (stopReason) => {
+    if (typeof spec.onMetrics !== 'function') return
+    try {
+      spec.onMetrics({
+        role: spec.role ?? 'default',
+        model: spec.model ?? null,
+        durationSeconds: resultEvent?.durationSeconds ?? null,
+        totalTokens: resultEvent?.totalTokens ?? null,
+        numTurns: resultEvent?.numTurns ?? null,
+        conversationId: resultEvent?.conversationId ?? null,
+        stopReason,
+      })
+    } catch (_metricsSinkFailed) {
+      // Metrics recording cannot affect the delegation result.
+    }
+  }
+
   const result = (async () => {
     try {
       const value = await attempt()
       if (controller.signal.aborted) {
+        reportMetrics('aborted')
         return { output: [], stopReason: 'aborted' }
       }
+      reportMetrics(value.stopReason)
       return value
     } catch (error) {
       if (controller.signal.aborted) {
+        reportMetrics('aborted')
         return { output: [], stopReason: 'aborted' }
       }
       const failure = thrown(error)
@@ -450,6 +470,7 @@ export async function startAntigravityRun(request, spec) {
       } catch (_diagnosticSinkFailed) {
         // Host logging cannot replace the failure result.
       }
+      reportMetrics('error')
       return {
         output: [],
         ...(diagnostic === undefined ? {} : { diagnostic }),
@@ -497,10 +518,13 @@ export async function startAntigravityRun(request, spec) {
 }
 
 class AntigravityProvider {
-  constructor(providerName, ctx, config) {
+  constructor(providerName, ctx, config, options = {}) {
     this.name = providerName
     this.ctx = ctx
     this.config = config
+    this.role = options.role ?? 'default'
+    this.resolveModel = typeof options.resolveModel === 'function' ? options.resolveModel : null
+    this.onMetrics = typeof options.onMetrics === 'function' ? options.onMetrics : null
     this.capabilities = NO_START_CAPABILITIES
     this.inheritsParentContext = false
   }
@@ -528,6 +552,9 @@ class AntigravityProvider {
     }
 
     const current = runtimeConfig(this.config)
+    const selectedModel = this.resolveModel !== null
+      ? (this.resolveModel(current.model) ?? undefined)
+      : current.model
     if (!ANTIGRAVITY_PERMISSION_MODES.includes(current.permissionMode)) {
       throw new Error(
         `subagent-antigravity: unknown permissionMode: ${String(current.permissionMode)}`,
@@ -544,7 +571,8 @@ class AntigravityProvider {
     const subprocess = this.ctx.subprocess
     const spec = {
       cwd,
-      ...(current.model === undefined ? {} : { model: current.model }),
+      role: this.role,
+      ...(selectedModel === undefined ? {} : { model: selectedModel }),
       permissionMode: current.permissionMode,
       env: current.env,
       disposeGraceMs: current.disposeGraceMs,
@@ -556,6 +584,7 @@ class AntigravityProvider {
           ),
         }
         : {}),
+      ...(this.onMetrics === null ? {} : { onMetrics: this.onMetrics }),
       onError: (error, stopReason) => {
         try {
           this.ctx.logger?.warn?.(
@@ -568,6 +597,17 @@ class AntigravityProvider {
     }
     return startAntigravityRun(request, spec)
   }
+}
+
+/**
+ * Construct an Antigravity subagent provider instance with optional role/model hooks.
+ * @param {string} providerName
+ * @param {object} ctx
+ * @param {object} config
+ * @param {{ role?: string, resolveModel?: (fallback?: string) => string | undefined, onMetrics?: (entry: object) => void }} [options]
+ */
+export function createAntigravityProvider(providerName, ctx, config = {}, options = {}) {
+  return new AntigravityProvider(providerName, ctx, config, options)
 }
 
 function originFenceFailure(req) {
@@ -741,7 +781,7 @@ function createModelsHandler(ctx, config) {
  * @param {object} ctx - context carrying shared subagent and subprocess services.
  * @param {object} config - registry name, model, permission mode, env, and disposal grace.
  */
-export function apply(ctx, config = {}) {
+export function apply(ctx, config = {}, options = {}) {
   const resolved = runtimeConfig(config)
   if (typeof resolved.providerName !== 'string' || resolved.providerName.length === 0) {
     throw new Error('subagent-antigravity: providerName must be a non-empty string')
@@ -759,16 +799,18 @@ export function apply(ctx, config = {}) {
       `subagent-antigravity: disposeGraceMs must be no greater than ${MAX_TIMER_DELAY_MS}`,
     )
   }
-  ctx.subagents.registerProvider(new AntigravityProvider(
+  ctx.subagents.registerProvider(createAntigravityProvider(
     resolved.providerName,
     ctx,
     config,
+    options,
   ))
   if (typeof ctx.inject === 'function') {
     ctx.inject(['webServer'], (child) => {
       child.effect(() => child.webServer.register({
         kind: 'exact',
         path: MODELS_PATH,
+        auth: 'required',
         handler: createModelsHandler(ctx, config),
       }), 'subagent-antigravity: model list route')
     })
